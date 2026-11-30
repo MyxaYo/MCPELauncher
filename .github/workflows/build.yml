@@ -1,0 +1,43 @@
+name: Build APK from ZIP
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project zip
+        run: |
+          ZIP=$(find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" | head -n 1)
+          if [ -z "$ZIP" ]; then echo "::error::В репозитории нет .zip файла"; exit 1; fi
+          echo "Найден архив: $ZIP"
+          mkdir -p /tmp/proj
+          unzip -q "$ZIP" -d /tmp/proj
+          ROOT=$(dirname "$(find /tmp/proj -name settings.gradle.kts | head -n 1)")
+          if [ -z "$ROOT" ] || [ "$ROOT" = "." ]; then echo "::error::settings.gradle.kts не найден в архиве"; exit 1; fi
+          echo "Корень проекта: $ROOT"
+          echo "PROJECT_ROOT=$ROOT" >> $GITHUB_ENV
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Install NDK and CMake
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.1.10909125" "cmake;3.22.1" > /dev/null
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCPELauncher-apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/*.apk
